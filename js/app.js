@@ -3,6 +3,7 @@
 // Палитра берётся только из CSS-переменных css/tokens.css (см. svgPaint()).
 
 import { ANGLES_TABLE, INVERSE_TABLE, REDUCTION_RULES, CORE_FORMULAS } from './data.js';
+import { loadProgress, saveProgress, addErrorKey, removeErrorKey, createDefaultProgress } from './storage.js';
 
 const PI = Math.PI;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -40,34 +41,17 @@ function shuffle(arr) {
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
-// ── Хранилище (опциональное, безопасное) ─────────────────────────────────
-// Прогресс тренажёра: { streak, best, errors: [id, ...] }.
-const STORAGE_KEY = 'trigapp:progress:v1';
+// ── Хранилище прогресса (js/storage.js) ───────────────────────────────────
+// Прогресс тренажёра: { streak, best, errors: [key, ...] }. Чтение/запись —
+// из ./storage.js (localStorage под try/catch, валидация на чтении).
+// Все обновления идут только через setProgress(): новая копия объекта +
+// сразу saveProgress() — мутаций на месте нет.
+let progress = loadProgress();
 
-function loadProgress() {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { streak: 0, best: 0, errors: [] };
-    const parsed = JSON.parse(raw);
-    return {
-      streak: Number.isInteger(parsed.streak) ? parsed.streak : 0,
-      best: Number.isInteger(parsed.best) ? parsed.best : 0,
-      errors: Array.isArray(parsed.errors) ? parsed.errors.filter((x) => typeof x === 'string') : [],
-    };
-  } catch {
-    return { streak: 0, best: 0, errors: [] };
-  }
+function setProgress(next) {
+  progress = next;
+  saveProgress(progress);
 }
-
-function saveProgress(progress) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
-  } catch {
-    // localStorage недоступен (приватный режим и т.п.) — работаем без сохранения.
-  }
-}
-
-const progress = loadProgress();
 
 // ── Состояние приложения ─────────────────────────────────────────────────
 const state = {
@@ -806,24 +790,25 @@ function answerQuiz(index) {
   }
 
   let prefix;
+  let next;
   if (correct) {
-    progress.streak += 1;
-    progress.best = Math.max(progress.best, progress.streak);
+    const streak = progress.streak + 1;
+    next = { ...progress, streak, best: Math.max(progress.best, streak) };
     prefix = 'Верно!';
     // Если ответ был в режиме «ошибки» и он верный — убираем ключ из ошибок.
     if (state.trainerMode === 'errors' && quiz.errorKey) {
-      const pos = progress.errors.indexOf(quiz.errorKey);
-      if (pos >= 0) progress.errors.splice(pos, 1);
+      next = removeErrorKey(next, quiz.errorKey);
     }
   } else {
-    progress.streak = 0;
+    next = { ...progress, streak: 0 };
     prefix = 'Неверно.';
-    if (quiz.errorKey && !progress.errors.includes(quiz.errorKey)) {
-      progress.errors.push(quiz.errorKey);
+    if (quiz.errorKey) {
+      // addErrorKey сам дедуплицирует ключи и фильтрует не-строки.
+      next = addErrorKey(next, quiz.errorKey);
     }
   }
 
-  saveProgress(progress);
+  setProgress(next);
   renderStreak();
   renderErrorsList();
   mathText($('#quiz-explanation'), `${prefix} ${quiz.explanation}`);
@@ -921,10 +906,9 @@ function initResetDialog() {
   $('#reset-progress').addEventListener('click', open);
   cancelBtn.addEventListener('click', close);
   okBtn.addEventListener('click', () => {
-    progress.streak = 0;
-    progress.best = 0;
-    progress.errors = [];
-    saveProgress(progress);
+    // Сброс — новая копия дефолтного прогресса (createDefaultProgress из
+    // storage.js); setProgress сразу пишет её в localStorage.
+    setProgress(createDefaultProgress());
     renderStreak();
     renderErrorsList();
     // Пересобираем вопрос для текущего режима: состояние кнопки
