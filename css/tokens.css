@@ -1,0 +1,59 @@
+/* css/tokens.css — дизайн-токены TrigApp (DESIGN.md, разделы 2–4 и 6).
+   Тёмная тема по умолчанию; имена цветов из раздела 2 изменять нельзя. */
+
+:root {
+  /* ── Раздел 2: цветовая система ─────────────────────────────────────── */
+  --bg-app: #0d1017;            /* основной фон экрана */
+  --bg-surface: #151a24;        /* карточки, таблицы, панели */
+  --bg-elevated: #1d2433;       /* активные кнопки, выбранные вкладки, выпадающие состояния */
+  --border-subtle: rgba(255, 255, 255, 0.08); /* тонкие разделители */
+  --text-primary: #eef2ff;      /* основной текст и формулы */
+  --text-secondary: #9aa6bd;    /* подписи, подсказки, области значений */
+  --accent: #6c8cff;            /* интерактивные акценты, текущий угол, фокус */
+  --accent-soft: rgba(108, 140, 255, 0.16);   /* подсветка выбранных ячеек */
+  --success: #34d399;           /* верный ответ, освоенный элемент */
+  --warning: #fbbf24;           /* пограничные случаи / «повторить» */
+  --danger: #f87171;            /* ошибка, неверный знак четверти */
+
+  /* ── Раздел 3: типографика ──────────────────────────────────────────── */
+  --font-ui: system-ui, -apple-system, sans-serif;
+  --font-size-title: 22px;      /* заголовок экрана */
+  --font-weight-title: 700;
+  --font-size-subtitle: 15px;   /* подзаголовок / секция */
+  --font-weight-subtitle: 600;
+  --font-size-value: 17px;      /* значение в карточке/таблице (16–18px) */
+  --font-weight-value: 600;
+  --font-size-caption: 13px;    /* подпись / пояснение (12–13px) */
+  --font-weight-caption: 400;
+  --numeric-variant: tabular-nums; /* счётчики, серии, формулы и радианы */
+
+  /* ── Раздел 4: геометрия и сетка ────────────────────────────────────── */
+  --space-base: 4px;            /* базовый шаг отступов */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;              /* между карточками */
+  --space-4: 16px;              /* внутри карточек */
+  --radius-card: 18px;          /* карточки */
+  --radius-button: 14px;        /* кнопки и чипы */
+  --radius-bottom-bar: 22px;    /* нижний бар (скругление сверху) */
+  --touch-target-min: 48px;     /* минимальная высота тач-зон */
+
+  /* Safe-area (Android-вырезы и навигационная панель) */
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-left: env(safe-area-inset-left, 0px);
+  --safe-area-right: env(safe-area-inset-right, 0px);
+
+  /* ── Раздел 6: движение (только transform и opacity) ────────────────── */
+  --motion-duration-fast: 180ms;
+  --motion-duration-base: 220ms;
+  --motion-duration-slow: 260ms;
+  --motion-easing: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-press-scale: 0.97;   /* лёгкое сжатие при нажатии кнопки */
+  --motion-press-transform: scale(var(--motion-press-scale));
+}
+
+/* Утилита: табличные цифры для счётчиков, серий и формул. */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
