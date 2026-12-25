@@ -1,4 +1,24 @@
-﻿node_modules/
+﻿# Зависимости и сборка веб-части (Capacitor)
+node_modules/
+www/
+
+# Android / Gradle (TrigApp)
+android/.gradle/
 android/app/build/
+android/build/
+android/captures/
+android/local.properties
+local.properties
+*.iml
+
+# Ключи подписи и бинарники релиза (APK/AAB кладутся в GitHub Releases)
+*.jks
+*.keystore
+*.apk
+*.aab
+
+# Системные и временные файлы
 .DS_Store
 Thumbs.db
+*.log
+```[cite: 6, 7]
