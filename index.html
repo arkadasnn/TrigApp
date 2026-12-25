@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0d1017">
+  <meta name="description" content="TrigApp — таблицы, единичная окружность, приведение и тренажёр по тригонометрии.">
+  <title>TrigApp — тригонометрия</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="app">
+
+    <!-- ── Верхний заголовок (sticky + safe-area сверху) ─────────────── -->
+    <header class="app-header">
+      <h1 class="app-title" id="app-title">TrigApp</h1>
+      <span class="app-subtitle tabular-nums" id="app-subtitle">тригонометрия</span>
+    </header>
+
+    <!-- ── Прокручиваемая область экранов ────────────────────────────── -->
+    <main class="app-main" id="app-main">
+
+      <!-- ══ Экран 1: Таблицы (активен по умолчанию) ═════════════════ -->
+      <section class="screen active" id="screen-tables" role="tabpanel"
+               aria-labelledby="tab-tables" tabindex="0">
+        <div class="card">
+          <div class="sticky-head">
+            <h2 class="card-title" id="tables-title">Таблица значений</h2>
+          </div>
+          <div class="chip-row">
+            <button type="button" class="chip" id="hide-answers-toggle"
+                    aria-pressed="false">Скрыть ответы</button>
+          </div>
+          <div class="table-wrap" id="angles-table-wrap">
+            <table class="table tabular-nums" id="angles-table">
+              <thead>
+                <tr>
+                  <th scope="col">Угол</th>
+                  <th scope="col">°</th>
+                  <th scope="col">sin</th>
+                  <th scope="col">cos</th>
+                  <th scope="col">tg</th>
+                  <th scope="col">ctg</th>
+                </tr>
+              </thead>
+              <tbody id="angles-table-body">
+                <!-- строки рендерит js/app.js из ANGLES_TABLE -->
+              </tbody>
+            </table>
+          </div>
+          <p class="hint">Нажмите на строку, чтобы увидеть угол на окружности.</p>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" id="inverse-title">Обратные функции</h2>
+          <div class="table-wrap" id="inverse-table-wrap">
+            <table class="table tabular-nums" id="inverse-table">
+              <thead>
+                <tr>
+                  <th scope="col" id="inverse-func-col">arcsin / arccos</th>
+                  <th scope="col">Значение</th>
+                  <th scope="col">Угол</th>
+                  <th scope="col">°</th>
+                </tr>
+              </thead>
+              <tbody id="inverse-table-body">
+                <!-- строки рендерит js/app.js из INVERSE_TABLE -->
+              </tbody>
+            </table>
+          </div>
+          <p class="card-caption" id="inverse-domain-note"></p>
+        </div>
+      </section>
+
+      <!-- ══ Экран 2: Окружность ══════════════════════════════════════ -->
+      <section class="screen" id="screen-circle" role="tabpanel"
+               aria-labelledby="tab-circle" tabindex="0">
+        <div class="card">
+          <h2 class="card-title" id="circle-title">Единичная окружность</h2>
+          <div class="circle-stage" id="circle-stage">
+            <svg id="circle-svg" viewBox="0 0 320 320" role="img"
+                 aria-label="Единичная окружность с выбранным углом">
+              <!-- графические примитивы рисует js/app.js -->
+            </svg>
+          </div>
+          <p class="quadrant-hint" id="quadrant-hint">Выберите угол в таблице или на окружности.</p>
+        </div>
+
+        <div class="card" id="angle-info-card">
+          <h2 class="card-title">Информация об угле</h2>
+          <div class="tabular-nums" id="angle-info">
+            <div class="rule-row">
+              <span class="rule-base">Радианы</span>
+              <span class="rule-result" id="angle-radians">—</span>
+            </div>
+            <div class="rule-row">
+              <span class="rule-base">Градусы</span>
+              <span class="rule-result" id="angle-degrees">—</span>
+            </div>
+            <div class="rule-row">
+              <span class="rule-base">Четверть</span>
+              <span class="rule-result" id="angle-quadrant">—</span>
+            </div>
+            <div class="rule-row">
+              <span class="rule-base">sin</span>
+              <span class="rule-result" id="angle-sin">—</span>
+            </div>
+            <div class="rule-row">
+              <span class="rule-base">cos</span>
+              <span class="rule-result" id="angle-cos">—</span>
+            </div>
+            <div class="rule-row">
+              <span class="rule-base">tg</span>
+              <span class="rule-result" id="angle-tan">—</span>
+            </div>
+            <div class="rule-row">
+              <span class="rule-base">ctg</span>
+              <span class="rule-result" id="angle-cot">—</span>
+            </div>
+          </div>
+          <div class="chip-row" id="angle-chips">
+            <!-- чипы углов рендерит js/app.js -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ Экран 3: Приведение ══════════════════════════════════════ -->
+      <section class="screen" id="screen-reduction" role="tabpanel"
+               aria-labelledby="tab-reduction" tabindex="0">
+        <div class="card">
+          <h2 class="card-title" id="reduction-title">Формулы приведения</h2>
+          <div class="chip-row" id="reduction-filters">
+            <button type="button" class="chip selected" data-filter="all">Все</button>
+            <button type="button" class="chip" data-filter="pi2">π/2 ± α</button>
+            <button type="button" class="chip" data-filter="pi">π ± α</button>
+            <button type="button" class="chip" data-filter="3pi2">3π/2 ± α</button>
+            <button type="button" class="chip" data-filter="other">2π − α, −α</button>
+          </div>
+          <div id="reduction-rules-list">
+            <!-- .rule-row рендерит js/app.js из REDUCTION_RULES -->
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" id="formulas-title">Основные формулы</h2>
+          <div id="core-formulas-list">
+            <!-- группы и .formula рендерит js/app.js из CORE_FORMULAS -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ Экран 4: Тренажёр ════════════════════════════════════════ -->
+      <section class="screen" id="screen-trainer" role="tabpanel"
+               aria-labelledby="tab-trainer" tabindex="0">
+        <div class="trainer-head">
+          <h2 class="card-title" id="trainer-title">Тренажёр</h2>
+          <div class="streak tabular-nums" id="streak" aria-live="polite">
+            Серия: <span class="streak-count" id="streak-count">0</span>
+          </div>
+        </div>
+
+        <div class="chip-row" id="trainer-modes" role="group" aria-label="Режимы тренажёра">
+          <button type="button" class="chip selected" data-mode="mixed">Смешанный</button>
+          <button type="button" class="chip" data-mode="table">Табличные</button>
+          <button type="button" class="chip" data-mode="inverse">Обратные</button>
+          <button type="button" class="chip" data-mode="reduction">Приведение</button>
+          <button type="button" class="chip" data-mode="errors">Работа над ошибками</button>
+        </div>
+
+        <div class="card" id="quiz-card">
+          <p class="quiz-question" id="quiz-question">—</p>
+          <div class="options" id="quiz-options">
+            <!-- 4 варианта (.option) рендерит js/app.js -->
+          </div>
+          <p class="quiz-explanation" id="quiz-explanation" aria-live="polite"></p>
+          <div class="confirm-actions">
+            <button type="button" class="btn primary" id="quiz-next">Следующий вопрос</button>
+          </div>
+        </div>
+
+        <div class="card" id="errors-card">
+          <h2 class="card-title">Работа над ошибками</h2>
+          <div class="empty-state" id="errors-empty">
+            <span class="empty-icon" aria-hidden="true">✓</span>
+            <span>Ошибок нет, всё чисто</span>
+          </div>
+          <ul class="errors-list" id="errors-list" aria-label="Список ошибок" hidden>
+            <!-- элементы .errors-list-item рендерит js/app.js -->
+          </ul>
+          <div class="confirm-actions">
+            <button type="button" class="btn danger" id="reset-progress">Сбросить прогресс</button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- ── Нижний таб-бар: 4 вкладки (safe-area снизу в .bottom-bar) ──── -->
+    <nav class="bottom-bar" id="bottom-bar" role="tablist" aria-label="Основная навигация">
+      <button type="button" class="tab-item active" id="tab-tables" role="tab"
+              data-screen="screen-tables" aria-controls="screen-tables"
+              aria-selected="true" tabindex="0">
+        <span class="tab-icon" aria-hidden="true">▤</span>
+        <span>Таблицы</span>
+      </button>
+      <button type="button" class="tab-item" id="tab-circle" role="tab"
+              data-screen="screen-circle" aria-controls="screen-circle"
+              aria-selected="false" tabindex="-1">
+        <span class="tab-icon" aria-hidden="true">◯</span>
+        <span>Окружность</span>
+      </button>
+      <button type="button" class="tab-item" id="tab-reduction" role="tab"
+              data-screen="screen-reduction" aria-controls="screen-reduction"
+              aria-selected="false" tabindex="-1">
+        <span class="tab-icon" aria-hidden="true">π</span>
+        <span>Приведение</span>
+      </button>
+      <button type="button" class="tab-item" id="tab-trainer" role="tab"
+              data-screen="screen-trainer" aria-controls="screen-trainer"
+              aria-selected="false" tabindex="-1">
+        <span class="tab-icon" aria-hidden="true">✓</span>
+        <span>Тренажёр</span>
+      </button>
+    </nav>
+
+  </div>
+
+  <!-- ── Подтверждение сброса прогресса ───────────────────────────────── -->
+  <div class="confirm-overlay" id="reset-confirm" role="dialog" aria-modal="true"
+       aria-labelledby="reset-confirm-title" aria-describedby="reset-confirm-text"
+       aria-hidden="true">
+    <div class="confirm-sheet">
+      <h2 class="card-title" id="reset-confirm-title">Сбросить прогресс?</h2>
+      <p class="card-caption" id="reset-confirm-text">Серия и список ошибок будут очищены. Действие нельзя отменить.</p>
+      <div class="confirm-actions">
+        <button type="button" class="btn ghost" id="reset-cancel" autofocus>Отмена</button>
+        <button type="button" class="btn danger" id="reset-confirm-ok">Сбросить</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
