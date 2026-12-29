@@ -128,8 +128,13 @@ function fracNode(token) {
 }
 
 // Заполняет node «математическим» текстом: дроби → .frac, остальное — текст.
+// Защитный фильтр: undefined/null/NaN не должны попадать в DOM-текст (бита-баг
+// «π + α · undefined → ?» в тренажёре). Не-строка → пустая строка.
 function mathText(node, text) {
   node.textContent = '';
+  if (text === undefined || text === null || (typeof text === 'number' && !Number.isFinite(text))) {
+    return;
+  }
   const source = String(text);
   FRAC_TOKEN_RE.lastIndex = 0;
   let lastIndex = 0;
@@ -501,16 +506,26 @@ function renderReductionRules() {
   list.textContent = '';
   for (const rule of REDUCTION_RULES) {
     if (!ruleMatchesFilter(rule.id, state.reductionFilter)) continue;
+    // Повреждённое правило (невалидный func/baseAngle/resultExpr) не рендерим:
+    // лучше пропустить строку, чем показать «undefined» в шпаргалке.
+    if (!isValidRule(rule)) continue;
+    const name = funcName(rule.func); // гарантированно строка
 
     const row = el('div', 'rule-row');
-    row.append(el('span', 'rule-base', `${rule.baseAngle} · ${rule.func}`));
+    // Естественная запись «f(угол)» вместо «угол · f» (ложное умножение).
+    // mathText: дроби в baseAngle (3π/2) верстаются как .frac.
+    const base = el('span', 'rule-base');
+    mathText(base, `${name}(${rule.baseAngle})`);
+    row.append(base);
 
     const sign = el('span', 'rule-sign', rule.signRule === '+' ? '+' : '\u2212');
     if (rule.signRule === '+') sign.classList.add('positive');
     else if (rule.signRule === '-') sign.classList.add('negative');
     row.append(sign);
 
-    row.append(el('span', 'rule-result', rule.resultExpr));
+    const result = el('span', 'rule-result');
+    mathText(result, rule.resultExpr);
+    row.append(result);
     row.append(el('span', 'rule-explanation', rule.shortExplanation));
     list.append(row);
   }
@@ -557,19 +572,51 @@ function renderCoreFormulas() {
 // errorKey — ключ для «работы над ошибками» (null, если вопрос не про ошибку).
 
 const FUNC_KEYS = ['sin', 'cos', 'tan', 'cot'];
-const FUNC_NAMES = { sin: 'sin', cos: 'cos', tan: 'tg', cot: 'ctg' };
+// Отображаемые имена функций. Ключи покрывают ДВЕ схемы именования проекта:
+// ключи таблицы (sin/cos/tan/cot — ANGLES_TABLE) и ключи правил приведения
+// (sin/cos/tg/ctg — REDUCTION_RULES). Раньше здесь были только ключи таблицы,
+// из-за чего FUNC_NAMES['tg'] и FUNC_NAMES['ctg'] давали undefined в вопросе
+// («π + α · undefined → ?»). Неизвестный ключ должен возвращать null, а не
+// undefined — см. funcName().
+const FUNC_NAMES = {
+  sin: 'sin', cos: 'cos', tan: 'tg', cot: 'ctg',
+  tg: 'tg', ctg: 'ctg',
+};
 const QUADRANT_WORDS = ['I', 'II', 'III', 'IV'];
+
+// Безопасное отображаемое имя функции: unknown/missing ключ → null (никогда
+// не undefined). Вызывающий код обязан проверить результат и не пускать null
+// в вопрос/варианты/пояснение.
+function funcName(key) {
+  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(FUNC_NAMES, key)
+    ? FUNC_NAMES[key]
+    : null;
+}
+
+// Правило приведения пригодно для отображения/квиза, если: id — строка,
+// func — известная функция, baseAngle/resultExpr — непустые строки.
+// Повреждённое правило (устаревший ключ ошибки, правка данных) не должно
+// попадать в UI — вызывающий код заменяет его или пропускает.
+function isValidRule(rule) {
+  return !!rule
+    && typeof rule.id === 'string' && rule.id.length > 0
+    && funcName(rule.func) !== null
+    && typeof rule.baseAngle === 'string' && rule.baseAngle.length > 0
+    && typeof rule.resultExpr === 'string' && rule.resultExpr.length > 0;
+}
 
 // Углы, пригодные для квиза по таблице: только standard ( точные значения).
 const QUIZ_ANGLES = ANGLES_TABLE.filter((e) => e.kind === 'standard');
 
 // Все уникальные точные значения функций среди стандартных углов (для
 // генерации «правдоподобных» неверных вариантов — берём соседние значения).
+// В пул попадают только непустые строки: null (асимптота) и повреждённые
+// значения (undefined/числа) не должны попадать в варианты ответа.
 const ALL_VALUES = (() => {
   const set = new Set();
   for (const entry of QUIZ_ANGLES) {
     for (const key of FUNC_KEYS) {
-      if (entry[key] !== null) set.add(entry[key]);
+      if (typeof entry[key] === 'string' && entry[key].length > 0) set.add(entry[key]);
     }
   }
   return Array.from(set);
@@ -579,13 +626,16 @@ const ALL_VALUES = (() => {
 // неверных из пула candidates (резерв — reserve). Пулы не мутируются:
 // shuffle/filter работают с копиями. Если уникальных строк не хватает
 // (< 4 во всех пулах), возвращается меньше 4 — вызывающий код это учитывает.
+// Не-строковые значения (undefined/null/числа из битых данных) отсеиваются:
+// в вариантах ответа остаются только непустые строки.
 function buildOptions(correct, candidates, reserve = []) {
-  const options = [correct];
-  const seen = new Set([correct]);
+  const isText = (v) => typeof v === 'string' && v.length > 0;
+  const options = isText(correct) ? [correct] : [];
+  const seen = new Set(options);
   for (const source of [candidates, reserve]) {
-    for (const value of shuffle(source)) {
+    for (const value of shuffle(Array.isArray(source) ? source : [])) {
       if (options.length >= 4) break;
-      if (!seen.has(value)) {
+      if (isText(value) && !seen.has(value)) {
         seen.add(value);
         options.push(value);
       }
@@ -595,21 +645,32 @@ function buildOptions(correct, candidates, reserve = []) {
   return shuffle(options);
 }
 
+// Текст ответа табличного вопроса: точная строка, «—» для асимптоты (null)
+// или «— (не определено)» для отсутствующего значения (undefined — битые
+// данные). undefined не должен протекать в вопрос/варианты/пояснение.
+function tableAnswerText(value) {
+  if (value === null) return '\u2014 (\u043d\u0435 \u043e\u043f\u0440\u0435\u0434\u0435\u043b\u0435\u043d\u043e)';
+  if (value === undefined) return '\u2014 (\u043d\u0435 \u043e\u043f\u0440\u0435\u0434\u0435\u043b\u0435\u043d\u043e)';
+  return value;
+}
+
 // Вопрос «чему равно f(угол)?» с 4 вариантами из реальных значений таблицы.
 function makeTableQuestion() {
   const entry = pick(QUIZ_ANGLES);
   const key = pick(FUNC_KEYS);
+  const name = funcName(key);
+  if (!name) return null; // ключ функции не из FUNC_NAMES — вопрос не строим
   const answer = entry[key];
-  const display = answer === null ? '\u2014 (\u043d\u0435 \u043e\u043f\u0440\u0435\u0434\u0435\u043b\u0435\u043d\u043e)' : answer;
+  const display = tableAnswerText(answer);
   const options = buildOptions(display, ALL_VALUES);
   const quadrantText = entry.quadrant === 'axis'
     ? '\u043e\u0441\u044c'
     : `${QUADRANT_WORDS[entry.quadrant - 1]} \u0447\u0435\u0442\u0432\u0435\u0440\u0442\u044c`;
   return {
-    question: `${FUNC_NAMES[key]}(${entry.label}) = ?`,
+    question: `${name}(${entry.label}) = ?`,
     options,
     correctIndex: options.indexOf(display),
-    explanation: `${entry.label} (${entry.deg}\u00b0) \u2014 ${quadrantText}; ${FUNC_NAMES[key]} = ${display}.`,
+    explanation: `${entry.label} (${entry.deg}\u00b0) \u2014 ${quadrantText}; ${name} = ${display}.`,
     errorKey: `table:${entry.id}:${key}`,
   };
 }
@@ -618,25 +679,33 @@ function makeTableQuestion() {
 function makeReverseTableQuestion() {
   const entry = pick(QUIZ_ANGLES);
   const key = pick(FUNC_KEYS);
+  const name = funcName(key);
+  if (!name) return null;
   const value = entry[key];
-  if (value === null) return makeTableQuestion();
+  if (value === null || value === undefined) return makeTableQuestion();
   const labels = QUIZ_ANGLES.filter((e) => e.id !== entry.id).map((e) => e.label);
   const options = buildOptions(entry.label, labels);
   return {
-    question: `${FUNC_NAMES[key]}(\u03b1) = ${value}. \u041d\u0430\u0439\u0434\u0438 \u043e\u0434\u0438\u043d \u0438\u0437 \u0432\u043e\u0437\u043c\u043e\u0436\u043d\u044b\u0445 \u0443\u0433\u043b\u043e\u0432 \u03b1.`,
+    question: `${name}(\u03b1) = ${value}. \u041d\u0430\u0439\u0434\u0438 \u043e\u0434\u0438\u043d \u0438\u0437 \u0432\u043e\u0437\u043c\u043e\u0436\u043d\u044b\u0445 \u0443\u0433\u043b\u043e\u0432 \u03b1.`,
     options,
     correctIndex: options.indexOf(entry.label),
-    explanation: `${FUNC_NAMES[key]}(${entry.label}) = ${value} (${entry.deg}\u00b0).`,
+    explanation: `${name}(${entry.label}) = ${value} (${entry.deg}\u00b0).`,
     errorKey: `table-rev:${entry.id}:${key}`,
   };
 }
 
 // Вопрос по обратной функции: значение -> угол (arcsin/arccos).
-function makeInverseQuestion(funcName) {
-  const name = funcName || pick(['arcsin', 'arccos']);
+// inverseName — имя из INVERSE_TABLE; невалидное имя → null (вопрос не
+// строим, ключ ошибки не восстановим).
+function makeInverseQuestion(inverseName) {
+  const name = inverseName || pick(['arcsin', 'arccos']);
   const data = INVERSE_TABLE[name];
+  if (!data || !Array.isArray(data.values) || !data.values.length) return null;
   const row = pick(data.values);
-  const labels = data.values.filter((v) => v.yLabel !== row.yLabel).map((v) => v.yLabel);
+  if (!row || typeof row.xLabel !== 'string' || typeof row.yLabel !== 'string') return null;
+  const labels = data.values
+    .filter((v) => v && v.yLabel !== row.yLabel && typeof v.yLabel === 'string')
+    .map((v) => v.yLabel);
   const options = buildOptions(row.yLabel, labels);
   return {
     question: `${name}(${row.xLabel}) = ?`,
@@ -648,25 +717,37 @@ function makeInverseQuestion(funcName) {
 }
 
 // Вопрос по формулам приведения: результат для базового угла и функции.
+// Формат вопроса — естественная тригонометрическая запись «f(угол) = ?»
+// (например «cos(π/2 − α) = ?»); раньше здесь было «угол · f → ?» с ложной
+// точкой-умножением между аргументом и функцией («π/2 − α · cos → ?»).
 // Неверные варианты — результаты других правил той же функции (тоже уником,
 // поэтому дедупликация в buildOptions гарантированно даёт 4 варианта).
+// Повреждённые правила (невалидный func/baseAngle/resultExpr) не используются:
+// при явном ruleId возвращается null, при случайном выборе правило фильтруется.
 function makeReductionQuestion(ruleId) {
-  const rule = ruleId
-    ? REDUCTION_RULES.find((r) => r.id === ruleId)
-    : pick(REDUCTION_RULES);
-  if (!rule) return makeReductionQuestion();
-  const sameFuncExprs = REDUCTION_RULES
+  const validRules = REDUCTION_RULES.filter(isValidRule);
+  let rule;
+  if (ruleId) {
+    const found = REDUCTION_RULES.find((r) => r.id === ruleId);
+    if (!isValidRule(found)) return null; // устаревший/повреждённый ключ ошибки
+    rule = found;
+  } else {
+    if (!validRules.length) return null; // в данных нет ни одного годного правила
+    rule = pick(validRules);
+  }
+  const name = funcName(rule.func); // гарантированно строка (isValidRule выше)
+  const sameFuncExprs = validRules
     .filter((r) => r.func === rule.func && r.id !== rule.id)
     .map((r) => r.resultExpr);
-  const otherExprs = REDUCTION_RULES
+  const otherExprs = validRules
     .filter((r) => r.id !== rule.id)
     .map((r) => r.resultExpr);
   const options = buildOptions(rule.resultExpr, sameFuncExprs, otherExprs);
   return {
-    question: `${rule.baseAngle} \u00b7 ${FUNC_NAMES[rule.func]} \u2192 ?`,
+    question: `${name}(${rule.baseAngle}) = ?`,
     options,
     correctIndex: options.indexOf(rule.resultExpr),
-    explanation: rule.shortExplanation,
+    explanation: `${name}(${rule.baseAngle}) = ${rule.resultExpr}. ${typeof rule.shortExplanation === 'string' ? rule.shortExplanation : ''}`,
     errorKey: `reduction:${rule.id}`,
   };
 }
@@ -695,6 +776,7 @@ function buildQuestion(mode) {
 // Восстановить вопрос по ключу ошибки (ключ формата mode:...).
 // Возвращает null, если ключ устарел/повреждён — источник данных не меняем.
 function restoreQuestionFromErrorKey(key) {
+  if (typeof key !== 'string') return null;
   const [kind, ...rest] = key.split(':');
   if (kind === 'table' || kind === 'table-rev') {
     const [id, funcKey] = rest;
@@ -703,13 +785,15 @@ function restoreQuestionFromErrorKey(key) {
     return kind === 'table' ? makeTableQuestionFor(entry, funcKey) : makeReverseTableQuestionFor(entry, funcKey);
   }
   if (kind === 'inverse') {
-    const [funcName] = rest;
-    if (!INVERSE_TABLE[funcName]) return null;
-    return makeInverseQuestion(funcName);
+    const [inverseKey] = rest;
+    if (typeof inverseKey !== 'string'
+      || !Object.prototype.hasOwnProperty.call(INVERSE_TABLE, inverseKey)) return null;
+    return makeInverseQuestion(inverseKey);
   }
   if (kind === 'reduction') {
     const rule = REDUCTION_RULES.find((r) => r.id === rest.join(':'));
     if (!rule) return null;
+    // makeReductionQuestion вернёт null, если правило найдено, но повреждено.
     return makeReductionQuestion(rule.id);
   }
   return null;
@@ -718,28 +802,31 @@ function restoreQuestionFromErrorKey(key) {
 // Версии табличных вопросов для конкретного угла/функции (восстановление
 // ошибки). Логика полностью совпадает с makeTable/makeReverseTable.
 function makeTableQuestionFor(entry, key) {
-  const answer = entry[key];
-  const display = answer === null ? '\u2014 (\u043d\u0435 \u043e\u043f\u0440\u0435\u0434\u0435\u043b\u0435\u043d\u043e)' : answer;
+  const name = funcName(key);
+  if (!name) return null; // ключ не из FUNC_NAMES — вопрос не строим
+  const display = tableAnswerText(entry[key]);
   const options = buildOptions(display, ALL_VALUES);
   return {
-    question: `${FUNC_NAMES[key]}(${entry.label}) = ?`,
+    question: `${name}(${entry.label}) = ?`,
     options,
     correctIndex: options.indexOf(display),
-    explanation: `${entry.label} (${entry.deg}\u00b0): ${FUNC_NAMES[key]} = ${display}.`,
+    explanation: `${entry.label} (${entry.deg}\u00b0): ${name} = ${display}.`,
     errorKey: `table:${entry.id}:${key}`,
   };
 }
 
 function makeReverseTableQuestionFor(entry, key) {
+  const name = funcName(key);
+  if (!name) return null;
   const value = entry[key];
-  if (value === null) return makeTableQuestionFor(entry, key);
+  if (value === null || value === undefined) return makeTableQuestionFor(entry, key);
   const labels = QUIZ_ANGLES.filter((e) => e.id !== entry.id).map((e) => e.label);
   const options = buildOptions(entry.label, labels);
   return {
-    question: `${FUNC_NAMES[key]}(\u03b1) = ${value}. \u041d\u0430\u0439\u0434\u0438 \u043e\u0434\u0438\u043d \u0438\u0437 \u0432\u043e\u0437\u043c\u043e\u0436\u043d\u044b\u0445 \u0443\u0433\u043b\u043e\u0432 \u03b1.`,
+    question: `${name}(\u03b1) = ${value}. \u041d\u0430\u0439\u0434\u0438 \u043e\u0434\u0438\u043d \u0438\u0437 \u0432\u043e\u0437\u043c\u043e\u0436\u043d\u044b\u0445 \u0443\u0433\u043b\u043e\u0432 \u03b1.`,
     options,
     correctIndex: options.indexOf(entry.label),
-    explanation: `${FUNC_NAMES[key]}(${entry.label}) = ${value} (${entry.deg}\u00b0).`,
+    explanation: `${name}(${entry.label}) = ${value} (${entry.deg}\u00b0).`,
     errorKey: `table-rev:${entry.id}:${key}`,
   };
 }
@@ -757,9 +844,17 @@ function renderQuiz() {
 
   const quiz = state.quiz;
   if (!quiz) {
-    questionEl.textContent = 'Ошибок нет — чистый лист!';
+    // Пустое состояние. В режиме «ошибки» это «чистый лист»; в остальных
+    // режимах null возможен только при повреждённых данных — показываем
+    // нейтральный текст вместо ошибок-специфичного.
+    if (state.trainerMode === 'errors') {
+      questionEl.textContent = 'Ошибок нет — чистый лист!';
+      explanationEl.textContent = 'Выберите другой режим или порешайте в «Смешанном».';
+    } else {
+      questionEl.textContent = 'Не удалось построить вопрос.';
+      explanationEl.textContent = 'Выберите другой режим.';
+    }
     optionsEl.textContent = '';
-    explanationEl.textContent = 'Выберите другой режим или порешайте в «Смешанном».';
     quizNextEnabled(false);
     return;
   }
