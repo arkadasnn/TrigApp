@@ -4,6 +4,7 @@
 
 import { ANGLES_TABLE, INVERSE_TABLE, REDUCTION_RULES, CORE_FORMULAS } from './data.js';
 import { loadProgress, saveProgress, addErrorKey, removeErrorKey, createDefaultProgress } from './storage.js';
+import { parseAngleInput, describeAngle, reduceFraction, normalizeUnits } from './circle-angle.js';
 
 const PI = Math.PI;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -57,6 +58,7 @@ function setProgress(next) {
 const state = {
   screen: 'screen-tables',
   angleId: 'pi4',          // текущий угол по умолчанию (π/4)
+  customAngle: null,       // { p, q } — сокращённый кастомный угол (q > 0); null = выбран пресет
   hideAnswers: false,
   reductionFilter: 'all',
   trainerMode: 'mixed',
@@ -313,7 +315,9 @@ function quadrantHint(entry) {
 }
 
 // Дуга от 0 до angleVal (радианы) вокруг центра; SVG-ось Y направлена вниз,
-// поэтому экранной дуге соответствует угол с противоположным знаком.
+// поэтому экранной дуге положительного угла соответствует sweep-flag 0.
+// ANGLES_TABLE углы ∈ [0, 2π] — один сегмент (полный оборот = две дуги,
+// т.к. SVG-арк из точки в ту же точку вырождается).
 function arcPath(cx, cy, radius, angleVal) {
   if (angleVal === 0) return '';
   const full = Math.abs(Math.abs(angleVal) - 2 * PI) < 1e-9;
@@ -323,6 +327,36 @@ function arcPath(cx, cy, radius, angleVal) {
   const absAngle = full ? 2 * PI : Math.abs(angleVal);
   const largeArc = absAngle > PI ? 1 : 0;
   return `M ${cx + radius} ${cy} A ${radius} ${radius} 0 ${largeArc} ${sweep} ${ex.toFixed(2)} ${ey.toFixed(2)}`;
+}
+
+// Дуга произвольного размаха (для кастомного угла k·π): полный оборот = 360°.
+// Размах > 2π разбивается на ПОЛНЫЕ круги (по 360°) + остаток (< 360°);
+// точка старта каждого сегмента — (cx + radius, cy) (угол 0), т.к. дуги
+// рисуются всегда от оси Ox. Для |размах| = 360°·k остатка нет — только круги.
+// angleVal не используется: направление уже задано знаком sweepDeg.
+function arcPathSweep(cx, cy, radius, sweepDeg) {
+  if (!Number.isFinite(sweepDeg) || Math.abs(sweepDeg) < 1e-9) return '';
+  const dir = sweepDeg > 0 ? 0 : 1; // положительный (на экране против часовой) → 0
+  const absSweep = Math.abs(sweepDeg);
+  const fullTurns = Math.floor((absSweep + 1e-9) / 360);
+  const remainder = absSweep - fullTurns * 360; // [0, 360)
+  const segments = [];
+  for (let i = 0; i < fullTurns; i += 1) {
+    // Полный круг: две половины (A-сегмент из точки в ту же точку вырождается).
+    segments.push(`M ${cx + radius} ${cy} A ${radius} ${radius} 0 1 ${dir} ${cx - radius} ${cy}`);
+    segments.push(`A ${radius} ${radius} 0 1 ${dir} ${cx + radius} ${cy}`);
+  }
+  if (remainder >= 1e-9) {
+    // Конечная точка остатка — в том же направлении, что и дуга:
+    // положительный размах → математический угол +remainder,
+    // отрицательный → −remainder (экранный поворот по часовой).
+    const signedRad = (sweepDeg > 0 ? remainder : -remainder) * PI / 180;
+    const ex = cx + radius * Math.cos(signedRad);
+    const ey = cy - radius * Math.sin(signedRad);
+    const largeArc = remainder > 180 ? 1 : 0;
+    segments.push(`M ${cx + radius} ${cy} A ${radius} ${radius} 0 ${largeArc} ${dir} ${ex.toFixed(2)} ${ey.toFixed(2)}`);
+  }
+  return segments.join(' ');
 }
 
 let circleParts = null; // создаётся один раз в initCircle(), обновляется точечно
@@ -391,7 +425,8 @@ function initCircle() {
   });
   svg.append(qLabels);
 
-  // Дуга угла (акцент).
+  // Дуга угла (акцент). Для кастомных углов размах может превышать 2π —
+  // arcPathSweep() рисует полные круги + остаток (см. выше).
   const arc = svgEl('path', { fill: 'none', stroke: paint.accent, 'stroke-width': 3 });
   svg.append(arc);
 
@@ -408,18 +443,40 @@ function initCircle() {
   const point = svgEl('circle', { r: 6, fill: paint.accent, stroke: paint.text, 'stroke-width': 1.5 });
   svg.append(cosLeg, sinLeg, radius, point);
 
-  circleParts = { svg, arc, cosLeg, sinLeg, radius, point };
+  // Метка угла у точки: «7π/3» + бейдж «1 оборот» при |размах| > 360°.
+  const angleLabel = svgEl('text', {
+    fill: paint.text, 'font-size': 13, 'font-weight': 600, 'text-anchor': 'middle',
+  });
+  const turnBadge = svgEl('text', {
+    fill: paint.textDim, 'font-size': 10.5, 'text-anchor': 'middle',
+  });
+  svg.append(angleLabel, turnBadge);
+
+  circleParts = { svg, arc, cosLeg, sinLeg, radius, point, angleLabel, turnBadge };
 }
 
+// Рендер окружности: пресет (state.angleId) либо кастомный угол k·π
+// (state.customAngle = { p, q }, сокращённая дробь). Карточка «Информация об
+// угле» и подсказка заполняются в обоих режимах; SVG — точка/радиус/проекции
+// по нормализованному углу [0, 2π), дуга — с учётом оборотов и знака.
 function renderCircle() {
   if (!circleParts) return;
-  const entry = getAngle(state.angleId);
   const { cx, cy, r } = CIRCLE;
-  const px = cx + r * Math.cos(entry.value);
-  const py = cy - r * Math.sin(entry.value);
-  const { arc, cosLeg, sinLeg, radius, point } = circleParts;
+  const { arc, cosLeg, sinLeg, radius, point, angleLabel, turnBadge } = circleParts;
+  const custom = state.customAngle;
+  const desc = custom ? describeAngle(custom.p, custom.q) : null;
 
-  arc.setAttribute('d', arcPath(cx, cy, 26, entry.value) || 'M 0 0');
+  // Угол для точки/радиуса: нормализованный [0, 2π).
+  const theta = desc ? desc.arcInfo.theta : getAngle(state.angleId).value;
+  const px = cx + r * Math.cos(theta);
+  const py = cy - r * Math.sin(theta);
+
+  // Дуга: пресет — один сегмент от 0; кастом — размах со знаком и оборотами.
+  const arcD = desc
+    ? arcPathSweep(cx, cy, 26, desc.arcInfo.sweepDeg)
+    : arcPath(cx, cy, 26, theta);
+  arc.setAttribute('d', arcD || 'M 0 0');
+
   radius.setAttribute('x1', cx);
   radius.setAttribute('y1', cy);
   radius.setAttribute('x2', px.toFixed(2));
@@ -436,6 +493,47 @@ function renderCircle() {
   sinLeg.setAttribute('x2', px.toFixed(2));
   sinLeg.setAttribute('y2', py.toFixed(2));
 
+  if (desc) {
+    renderCustomAngleInfo(desc);
+  } else {
+    renderPresetAngleInfo(getAngle(state.angleId));
+  }
+
+  // Метка угла у точки (кастом) + бейдж оборотов при |размах| > 360°.
+  if (desc) {
+    const labelPos = pointLabelPos(cx, cy, r, theta);
+    angleLabel.setAttribute('x', labelPos.x.toFixed(1));
+    angleLabel.setAttribute('y', labelPos.y.toFixed(1));
+    angleLabel.textContent = desc.label;
+    if (desc.arcInfo.revolutions >= 1) {
+      const badgePos = pointLabelPos(cx, cy, r + 26, theta);
+      turnBadge.setAttribute('x', badgePos.x.toFixed(1));
+      turnBadge.setAttribute('y', badgePos.y.toFixed(1));
+      const n = desc.arcInfo.revolutions;
+      const word = n === 1 ? 'оборот' : (n >= 2 && n <= 4 ? 'оборота' : 'оборотов');
+      turnBadge.textContent = `${n} ${word}`;
+    } else {
+      turnBadge.textContent = '';
+    }
+  } else {
+    angleLabel.textContent = '';
+    turnBadge.textContent = '';
+  }
+
+  renderAngleChips();
+  markSelectedRow();
+}
+
+// Позиция метки у точки на окружности: чуть наружу от радиальной нормали
+// (центр → точка), с отступом 18 px; для бейджа оборотов — 30 px.
+function pointLabelPos(cx, cy, r, theta) {
+  const nx = Math.cos(theta);
+  const ny = -Math.sin(theta); // SVG: Oy вниз
+  return { x: cx + (r + 18) * nx, y: cy + (r + 18) * ny + 4 };
+}
+
+// Карточка «Информация об угле» для пресета (существующее поведение).
+function renderPresetAngleInfo(entry) {
   mathText($('#angle-radians'), radiansText(entry));
   $('#angle-degrees').textContent = `${entry.deg}\u00b0`;
   $('#angle-quadrant').textContent =
@@ -449,15 +547,59 @@ function renderCircle() {
     hintText += ` ${entry.reductionHint} Приближённые значения помечены «≈».`;
   }
   mathText($('#quadrant-hint'), hintText);
-
-  renderAngleChips();
-  markSelectedRow();
 }
 
-// Чипы углов: стандартные углы + 4 неточных; выбранный получает .selected.
+// Карточка «Информация об угле» для кастомного угла (describeAngle).
+// Строки уже безопасны (никогда NaN/Infinity/undefined); tg/ctg на осях —
+// «не определено». Для нестандартных углов добавляем пометку «≈».
+function renderCustomAngleInfo(desc) {
+  mathText($('#angle-radians'), desc.label);
+  const degText = Number.isFinite(desc.degrees)
+    ? `${approx(desc.degrees)}\u00b0`
+    : '—';
+  $('#angle-degrees').textContent = degText;
+  $('#angle-quadrant').textContent =
+    desc.quadrant === 'axis' ? 'на оси'
+      : desc.quadrant ? `${desc.quadrant}-я четверть`
+        : '—';
+  mathText($('#angle-sin'), desc.sin);
+  mathText($('#angle-cos'), desc.cos);
+  mathText($('#angle-tan'), desc.tan);
+  mathText($('#angle-cot'), desc.cot);
+
+  const hintParts = [];
+  if (desc.quadrant === 'axis') {
+    hintParts.push(`Угол ${desc.label} лежит на оси — не принадлежит ни одной четверти.`);
+  } else if (desc.quadrant) {
+    hintParts.push(`Конечная сторона в ${desc.quadrant}-й четверти.`);
+  }
+  if (desc.turns !== 0) {
+    const n = Math.abs(desc.turns);
+    const word = n === 1 ? 'оборот' : (n >= 2 && n <= 4 ? 'оборота' : 'оборотов');
+    hintParts.push(`${desc.direction === 'negative' ? 'По часовой' : 'Против часовой'}: ${n} ${word} + остаток.`);
+  }
+  if (!desc.exact) {
+    hintParts.push('Приближённые значения помечены «≈».');
+  }
+  mathText($('#quadrant-hint'), hintParts.join(' ') || '—');
+}
+
+// Чипы углов: стандартные + 4 неточных + чип «Свой угол». Выбранный получает
+// .selected. При активном кастомном угле подсвечиваем чип «Свой угол» и
+// пресет, совпадающий с нормализованным кастомным углом (например, −5π/4 ≡ 3π/4).
 function renderAngleChips() {
   const row = $('#angle-chips');
   row.textContent = '';
+  const custom = state.customAngle;
+  const customDesc = custom ? describeAngle(custom.p, custom.q) : null;
+  // Ключ совпадения с пресетом: НОРМАЛИЗОВАННАЯ дробь кастомного угла
+  // (мод 2π): −5π/4 → 3π/4, 7π/3 → π/3 — подсвечиваем совпадающий пресет.
+  let matchKey = null;
+  if (customDesc && customDesc.valid) {
+    const norm = normalizeUnits(customDesc.p, customDesc.q);
+    if (norm) matchKey = `${norm.p}/${norm.q}`;
+  }
+
   const chipIds = [
     ...ANGLES_TABLE.filter((e) => e.kind === 'standard').map((e) => e.id),
     ...ANGLES_TABLE.filter((e) => e.kind === 'nonstandard').map((e) => e.id),
@@ -468,11 +610,24 @@ function renderAngleChips() {
     mathText(chip, entry.label);
     chip.type = 'button';
     chip.dataset.angleId = id;
-    chip.classList.toggle('selected', id === state.angleId);
-    chip.setAttribute('aria-pressed', id === state.angleId ? 'true' : 'false');
+    const isMatch = !custom && id === state.angleId;
+    const isCustomMatch = !!matchKey && entry.den > 0 &&
+      `${entry.num % (2 * entry.den)}/${entry.den}` === matchKey;
+    chip.classList.toggle('selected', isMatch || isCustomMatch);
+    chip.setAttribute('aria-pressed', isMatch || isCustomMatch ? 'true' : 'false');
     chip.addEventListener('click', () => selectAngle(id));
     row.append(chip);
   }
+
+  // Чип «Свой угол» — активен, когда кастомный угол задан.
+  const customChip = el('button', 'chip');
+  customChip.textContent = 'Свой угол';
+  customChip.type = 'button';
+  customChip.dataset.angleId = 'custom';
+  customChip.classList.toggle('selected', !!custom);
+  customChip.setAttribute('aria-pressed', custom ? 'true' : 'false');
+  customChip.addEventListener('click', focusCustomAngleInput);
+  row.append(customChip);
 }
 
 function markSelectedRow() {
@@ -481,9 +636,176 @@ function markSelectedRow() {
   }
 }
 
+// Выбор пресета: сбрасывает кастомный угол и синхронизирует поля ввода.
 function selectAngle(id) {
   state.angleId = id;
+  state.customAngle = null;
+  syncCustomInputs();
   renderCircle();
+}
+
+// ── Кастомный угол k·π: состояние и поля ввода ─────────────────────────────
+// Поля: p (числитель), q (знаменатель, по умолчанию 1) и «дробь целиком»
+// (angle-frac: «3/4», «−5π/6», «2», «0»). Приоритет — у поля «дробь целиком»,
+// если оно непустое. Любое изменение → живая попытка применения; ошибка
+// (пустой ввод, q = 0, не-дробь) показывается дружелюбным сообщением, угол не меняется.
+
+const CUSTOM_INPUT_MESSAGES = {
+  empty: 'Введите число или дробь, например 3/4 или −5π/6.',
+  'zero-denominator': 'Знаменатель не может быть 0.',
+  invalid: 'Не удалось распознать угол. Примеры: 2, −3, 3/4, −5π/6, π/3.',
+};
+
+function customInputs() {
+  return {
+    p: $('#angle-p'),
+    q: $('#angle-q'),
+    frac: $('#angle-frac'),
+    error: $('#angle-error'),
+    summary: $('#custom-angle-summary'),
+  };
+}
+
+// Убрать ошибку/подсветку с полей.
+function clearCustomError() {
+  const { p, q, frac, error } = customInputs();
+  for (const input of [p, q, frac]) input.classList.remove('invalid');
+  error.hidden = true;
+  error.textContent = '';
+}
+
+// Синхронизировать поля с текущим состоянием (после выбора пресета/сброса).
+function syncCustomInputs() {
+  const { p, q, frac } = customInputs();
+  const custom = state.customAngle;
+  if (custom) {
+    p.value = String(custom.p);
+    q.value = String(custom.q);
+  } else {
+    p.value = '';
+    q.value = '1';
+  }
+  frac.value = '';
+  clearCustomError();
+}
+
+// Показать ошибку на полях ввода.
+// field — поле, в которое реально напечатали (подсвечиваем только его);
+// без field эвристика: zero-denominator → знаменатель, иначе p и дробь.
+function showCustomError(reason, field) {
+  const { p, q, frac, error } = customInputs();
+  const text = CUSTOM_INPUT_MESSAGES[reason] || CUSTOM_INPUT_MESSAGES.invalid;
+  error.textContent = text;
+  error.hidden = false;
+  if (field) {
+    field.classList.add('invalid');
+    return;
+  }
+  if (reason === 'zero-denominator') q.classList.add('invalid');
+  else {
+    p.classList.add('invalid');
+    frac.classList.add('invalid');
+  }
+}
+
+// Живое применение: читает поля, парсит, обновляет state.customAngle и рендер.
+function applyCustomAngle() {
+  const { p, q, frac } = customInputs();
+  const fracText = frac.value.trim();
+  let parsed;
+  if (fracText) {
+    parsed = parseAngleInput(fracText);
+    if (!parsed.ok) {
+      showCustomError(parsed.reason, frac);
+      return;
+    }
+  } else {
+    const pText = p.value.trim();
+    const qText = q.value.trim();
+    // Пустой числитель = 0; пустой знаменатель = 1 (placeholder).
+    const pNorm = pText === '' ? '0' : pText;
+    const qNorm = qText === '' ? '1' : qText;
+    // Отдельное поле q — это ЗНАМЕНАТЕЛЬ: принимается только целое число,
+    // «0» (включая «+0»/«-0»/«00») — всегда ошибка, даже если
+    // parseAngleInput трактует «0» как валидное целое число.
+    const qDigits = qNorm.replace(/^[+-]/, '');
+    if (!/^\d+$/.test(qDigits) || /^0+$/.test(qDigits)) {
+      showCustomError(/^\d+$/.test(qDigits) ? 'zero-denominator' : 'invalid', q);
+      return;
+    }
+    const pRes = parseAngleInput(pNorm);
+    const qRes = parseAngleInput(qNorm);
+    if (!pRes.ok || !qRes.ok) {
+      showCustomError(!pRes.ok ? pRes.reason : qRes.reason, !pRes.ok ? p : q);
+      return;
+    }
+    parsed = { ok: true, p: pRes.p, q: qRes.q };
+  }
+
+  clearCustomError();
+  const reduced = reduceFraction(parsed.p, parsed.q);
+  if (!reduced) {
+    showCustomError(parsed.q === 0 ? 'zero-denominator' : 'invalid');
+    return;
+  }
+  state.customAngle = reduced;
+  renderCircle();
+  updateCustomSummary(reduced);
+}
+
+// Живая строка-резюме под полями: «7π/3 = 420° = 1 оборот + 60° (π/3)».
+function updateCustomSummary(custom) {
+  const { summary } = customInputs();
+  const desc = describeAngle(custom.p, custom.q);
+  if (!desc.valid) {
+    summary.textContent = '';
+    return;
+  }
+  const parts = [`${desc.label} = ${approx(desc.degrees)}\u00b0`];
+  if (desc.turns !== 0) {
+    const n = Math.abs(desc.turns);
+    const word = n === 1 ? 'оборот' : (n >= 2 && n <= 4 ? 'оборота' : 'оборотов');
+    parts.push(`= ${n} ${word} + ${desc.normLabel}`);
+  } else if (desc.normLabel !== desc.label) {
+    parts.push(`= ${desc.normLabel}`);
+  }
+  summary.textContent = parts.join(' ');
+}
+
+// Фокус на поле «дробь целиком» (чип «Свой угол»).
+function focusCustomAngleInput() {
+  const { frac } = customInputs();
+  frac.focus();
+  frac.select();
+}
+
+// Инициализация полей кастомного угла: живые input-события + кнопка сброса.
+function initCustomAngleControls() {
+  const { p, q, frac } = customInputs();
+  for (const input of [p, q, frac]) {
+    input.addEventListener('input', () => applyCustomAngle());
+  }
+  // Enter в полях — то же применение (без перезагрузки страницы).
+  for (const input of [p, q, frac]) {
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        applyCustomAngle();
+      }
+    });
+  }
+  $('#angle-reset').addEventListener('click', () => {
+    const { p: pInput, q: qInput, frac: fracInput } = customInputs();
+    pInput.value = '';
+    qInput.value = '1';
+    fracInput.value = '';
+    clearCustomError();
+    // «Сброс / 0» — кастомный угол становится 0.
+    state.customAngle = { p: 0, q: 1 };
+    renderCircle();
+    updateCustomSummary({ p: 0, q: 1 });
+  });
+  syncCustomInputs();
 }
 // ── Экран «Приведение» ───────────────────────────────────────────────────
 // Соответствие кнопки-фильтра и id правила из REDUCTION_RULES.
@@ -1021,6 +1343,7 @@ function init() {
   renderInverseTable();
   initHideAnswersToggle();
   initCircle();
+  initCustomAngleControls();
   selectAngle(state.angleId);
   initReductionFilters();
   renderReductionRules();

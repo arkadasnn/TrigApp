@@ -87,6 +87,42 @@
           <p class="quadrant-hint" id="quadrant-hint">Выберите угол в таблице или на окружности.</p>
         </div>
 
+        <div class="card" id="custom-angle-card">
+          <h2 class="card-title" id="custom-angle-title">Свой угол</h2>
+          <p class="card-caption" id="custom-angle-caption">
+            Любой угол вида k · π: введите числитель и знаменатель (q = 1 по умолчанию,
+            так что «2» — это 2π) или дробь целиком: 3/4, −5/6, 2, 0.
+          </p>
+          <div class="angle-inputs" id="angle-inputs-pq">
+            <div class="input-field">
+              <label class="input-label" for="angle-p">Числитель p</label>
+              <input class="num-input tabular-nums" id="angle-p" type="text"
+                     inputmode="numeric" autocomplete="off" spellcheck="false"
+                     placeholder="0" aria-describedby="angle-error">
+            </div>
+            <div class="input-sep" aria-hidden="true">· π</div>
+            <div class="input-field">
+              <label class="input-label" for="angle-q">Знаменатель q</label>
+              <input class="num-input tabular-nums" id="angle-q" type="text"
+                     inputmode="numeric" autocomplete="off" spellcheck="false"
+                     placeholder="1" value="1" aria-describedby="angle-error">
+            </div>
+          </div>
+          <div class="angle-inputs" id="angle-inputs-frac">
+            <div class="input-field input-field-wide">
+              <label class="input-label" for="angle-frac">Или дробь целиком</label>
+              <input class="num-input tabular-nums" id="angle-frac" type="text"
+                     inputmode="text" autocomplete="off" spellcheck="false"
+                     placeholder="например 3/4 или −5π/6" aria-describedby="angle-error">
+            </div>
+          </div>
+          <div class="angle-input-actions">
+            <button type="button" class="btn ghost" id="angle-reset">Сброс / 0</button>
+          </div>
+          <p class="input-error" id="angle-error" role="alert" hidden></p>
+          <p class="card-caption" id="custom-angle-summary" aria-live="polite"></p>
+        </div>
+
         <div class="card" id="angle-info-card">
           <h2 class="card-title">Информация об угле</h2>
           <div class="tabular-nums" id="angle-info">

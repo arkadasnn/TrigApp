@@ -436,6 +436,101 @@ body {
   color: var(--text-secondary);
 }
 
+/* ── Свой угол: ввод коэффициентов при π ────────────────────────────────── */
+/* Поля p/q и «дробь целиком»: тач-зоны ≥ 48px, фокус — accent-обводка.
+    Ошибочное состояние (.invalid) — danger-рамка; текст ошибки — .input-error
+    (явное правило для [hidden], иначе display из класса перебил бы hidden). */
+.angle-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.input-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.input-field-wide {
+  flex: 1 1 100%;
+}
+
+.input-label {
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-caption);
+  color: var(--text-secondary);
+}
+
+.input-sep {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
+  font-size: var(--font-size-value);
+  font-weight: var(--font-weight-value);
+  color: var(--text-secondary);
+  font-variant-numeric: var(--numeric-variant);
+}
+
+.num-input {
+  width: 100%;
+  min-width: calc(var(--touch-target-min) * 2);
+  min-height: var(--touch-target-min);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-button);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-value);
+  font-weight: var(--font-weight-value);
+  caret-color: var(--accent);
+}
+
+.input-field-wide .num-input {
+  min-width: 0;
+}
+
+.num-input::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.7;
+}
+
+.num-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+.num-input.invalid {
+  border-color: var(--danger);
+}
+
+.angle-input-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-3);
+}
+
+.input-error {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-caption);
+  color: var(--danger);
+}
+
+.input-error[hidden] {
+  display: none;
+}
+
+#custom-angle-summary:not(:empty) {
+  margin-top: var(--space-3);
+  color: var(--text-primary);
+}
+
 /* ── Приведение ────────────────────────────────────────────────────────── */
 .rule-row {
   display: flex;
