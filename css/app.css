@@ -76,6 +76,10 @@ body {
   /* высота бара + safe-area + запас */
   padding-bottom: calc(var(--touch-target-min) * 2 + var(--safe-area-bottom) + var(--space-4));
   overflow-y: auto;
+  /* touch-action здесь НЕ ставим: он ограничивает жест пересечением со всеми
+     предками и заблокировал бы горизонтальную прокрутку .table-wrap.
+     Вертикаль разрешают pan-y на самих ячейках таблицы (см. ниже). */
+  -webkit-overflow-scrolling: touch;
 }
 
 /* ── Экраны (вкладки): переключение только через opacity/transform ─────── */
@@ -325,9 +329,23 @@ body {
 }
 
 /* ── Таблицы (радианы, arcsin/arccos) ──────────────────────────────────── */
+/* Горизонтальная прокрутка широкой таблицы + вертикальный свайп насквозь к
+   странице (проверено реальными touch-жестами в Chromium/WebView):
+   - overflow-y: hidden — обёртка не становится вертикальным скролл-контейнером;
+   - touch-action: pan-x pan-y pinch-zoom — ОБЕ оси на самой обёртке. Chromium
+     усредняет touch-action по цепочке предков до документа: если здесь стоит
+     только pan-x, вертикальный свайп по ячейкам блокируется на всём пути
+     (даже если у ячеек pan-y есть) — это и был баг «ячейки не скроллят»;
+   - overscroll-behavior: auto — НЕ contain! contain обрывает chaining
+     прокрутки: жест на ячейке «прилипает» к обёртке, которая не может
+     скроллить по вертикали, и до страницы не доходит;
+   - -webkit-overflow-scrolling: touch — инерционная прокрутка в старых WebView. */
 .table-wrap {
   overflow-x: auto;
-  overscroll-behavior: contain;
+  overflow-y: hidden;
+  overscroll-behavior: auto;
+  touch-action: pan-x pan-y pinch-zoom;
+  -webkit-overflow-scrolling: touch;
   border-radius: var(--radius-card);
 }
 
@@ -357,6 +375,22 @@ body {
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-subtitle);
   color: var(--text-secondary);
+}
+
+/* Ячейки таблицы: разрешены ОБЕ оси прокрутки + zoom.
+   ВАЖНО (проверено в Chromium реальными touch-жестами через CDP):
+   touch-action ячейки ОБЯЗАНО включать pan-y — иначе вертикальный свайп по
+   ячейкам не скроллит ничего. Chromium усредняет touch-action по цепочке
+   предков до документа: если у предка .table-wrap стоит только pan-x,
+   вертикаль блокируется на всём пути, даже когда у самой ячейки pan-y есть.
+   (В Chromium 'pan-x pan-y pinch-zoom' эквивалентно 'manipulation' — обе
+   оси + zoom; и то и другое разрешает вертикальный свайп по ячейкам.)
+   Тап по строке не затронут: touch-action ограничивает только прокрутку/
+   масштабирование, click по-прежнему генерируется (в отличие от кнопок/чипов
+   с touch-action: manipulation, где pan-* вообще не нужен). */
+.table th,
+.table td {
+  touch-action: pan-x pan-y pinch-zoom;
 }
 
 .table tr.selected td,
